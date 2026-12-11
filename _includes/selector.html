@@ -633,26 +633,16 @@
                 var [tMajor, tMinor] = this.versionToArray(threshold);
                 return vMajor > tMajor || (vMajor === tMajor && vMinor >= tMinor);
             },
-            canInstallFromPyPi() {
-                // Nightlies should always use the NVIDIA index, never PyPI
-                if (this.active_release !== "Stable") {
-                    return false;
-                }
-                var selected_packages = this.active_packages.filter(pkg => pkg !== "Choose Specific Packages" && pkg !== "Standard");
-                var pypi_available_packages = ["cudf", "cuml", "dask-cudf", "raft", "nvforest"];
-                return selected_packages.length > 0 &&
-                    selected_packages.every(pkg => pypi_available_packages.includes(pkg.toLowerCase()));
-            },
             getpipCmdHtml() {
                 var pip_install = `${this.highlightCmd("pip")} install`;
                 var cuda_suffix = `-cu${this.active_pip_cuda_ver}`;
                 var indentation = "    ";
+                var index_url = null;
 
                 // Change index depending on stable vs nightly for pip
                 // Also add versioning commands for nightly installs so that --pre is unnecessary
                 // This has duplicate code, but makes for easier edits in the future
                 if (this.active_release === "Stable") {
-                    index_url = `--${this.highlightFlag("extra-index-url")}=https://pypi.nvidia.com`;
                     var version = this.removeLeadingZeros("{{ releases.stable.version }}");
                     cuda_suffix = cuda_suffix + `==${version}.*`;
                     var libraryToPkg = (pkg) => {
@@ -696,9 +686,6 @@
                 // Make sure all packages (and version selectors) are quoted
                 pkgs = pkgs.flatMap(pkg => '"' + pkg + '"');
 
-                // Check if only PyPI-available packages are selected (exclude --extra-index-url for these)
-                var can_install_from_pypi = this.canInstallFromPyPi();
-
                 // For every n packages add a new line with a "\" character
                 // We need i += n + 1 since the splice adds a new element to the array
                 if (this.active_release === "Stable") {
@@ -711,7 +698,7 @@
                     pkgs.splice(i, 0, "\\\n" + indentation.slice(0, -1));
                 }
 
-                return [pip_install, (can_install_from_pypi ? null : index_url), pkgs.flatMap(pkg => this.highlightPkgOrImg(pkg)).join(" ")]
+                return [pip_install, index_url, pkgs.flatMap(pkg => this.highlightPkgOrImg(pkg)).join(" ")]
                     .filter(Boolean)
                     .join(" \\\n" + indentation)
             },
@@ -787,12 +774,9 @@
             getpipNotes() {
                 var notes = [];
 
-                // Check if only PyPI-available packages are selected
-                var can_install_from_pypi = this.canInstallFromPyPi();
-
-                var install_location_notes = can_install_from_pypi
-                    ? "RAPIDS pip packages are hosted by NVIDIA, some are also available on the Python Package Index (PyPI).<br>"
-                    : "RAPIDS pip packages are hosted by NVIDIA<br>";
+                var install_location_notes = this.active_release === "Stable"
+                    ? "RAPIDS pip packages are available on the Python Package Index (PyPI).<br>"
+                    : "RAPIDS nightly pip packages are hosted on the RAPIDS nightly wheel index.<br>";
 
                 var version_string = this.getSupportedPythonVersions().map((v) => `<code>${v}</code>`).join(", ")
                 notes = [...notes, install_location_notes,
