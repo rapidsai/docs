@@ -444,11 +444,14 @@
             Stable: {{ platform_support.releases | selectattr('version', 'eq', releases.stable.version) | first | tojson }},
             Nightly: {{ platform_support.releases | selectattr('version', 'eq', releases.nightly.version) | first | tojson }},
         };
-        const defaultCuda = String(platforms.Stable.cuda.at(-1).major);
+        function latestPython(versions) {
+            return versions.reduce((a, b) => a.localeCompare(b, 'en', {numeric: true}) > 0 ? a : b);
+        }
+        const defaultCuda = String(Math.max(...platforms.Stable.cuda.map(c => c.major)));
 
         Alpine.data('rapids_selector', () => ({
             // default values
-            active_python_ver: platforms.Stable.python.at(-1),
+            active_python_ver: latestPython(platforms.Stable.python),
             active_conda_cuda_ver: defaultCuda,
             active_pip_cuda_ver: defaultCuda,
             active_docker_cuda_ver: defaultCuda,
@@ -827,7 +830,7 @@
                 */
                var supported_python_versions = this.getSupportedPythonVersions();
                if (!supported_python_versions.includes(this.active_python_ver)) {
-                   this.active_python_ver = supported_python_versions[supported_python_versions.length - 1];
+                   this.active_python_ver = latestPython(supported_python_versions);
                }
 
                /*
@@ -836,8 +839,9 @@
                    supported by the selected release.
                */
                const cuda_versions = this.getSupportedCudaVersions();
+               const latestCuda = String(Math.max(...cuda_versions));
                if (!cuda_versions.includes(this.active_docker_cuda_ver)) {
-                   this.active_docker_cuda_ver = cuda_versions.at(-1);
+                   this.active_docker_cuda_ver = latestCuda;
                }
 
                /*
@@ -846,7 +850,7 @@
                    supported by the selected release.
                */
                if (!cuda_versions.includes(this.active_conda_cuda_ver)) {
-                   this.active_conda_cuda_ver = cuda_versions.at(-1);
+                   this.active_conda_cuda_ver = latestCuda;
                }
 
                /*
@@ -855,7 +859,7 @@
                    supported by the selected release.
                */
                if (!cuda_versions.includes(this.active_pip_cuda_ver)) {
-                   this.active_pip_cuda_ver = cuda_versions.at(-1);
+                   this.active_pip_cuda_ver = latestCuda;
                }
 
             },
@@ -891,7 +895,7 @@
                     this.active_packages = ['Standard'];
                 }
                 if (method === "pip") {
-                    this.active_pip_cuda_ver = this.getSupportedCudaVersions().at(-1);
+                    this.active_pip_cuda_ver = String(Math.max(...this.getSupportedCudaVersions()));
                 }
                 if (method === "Docker") {
                     if (this.active_release === 'Nightly') {
