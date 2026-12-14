@@ -315,7 +315,7 @@
                 </div>
                 <div class="options-section" x-show="active_method === 'Conda'">
                     <div class="option-label">ENV. CUDA</div>
-                    <template x-for="version in getSupportedCondaCudaVersions()">
+                    <template x-for="version in getSupportedCudaVersions()">
                         <div x-on:click="(e) => condaCUDAClickHandler(e, version)"
                             x-bind:class="{'active': version === active_conda_cuda_ver, 'disabled': disableUnsupportedCuda(version)}"
                             class="option" x-text="'CUDA ' + getCondaVersionSupport(version)['label']"></div>
@@ -323,7 +323,7 @@
                 </div>
                 <div class="options-section" x-show="active_method === 'pip'">
                     <div class="option-label">System CUDA</div>
-                    <template x-for="version in getSupportedPipCudaVersions()">
+                    <template x-for="version in getSupportedCudaVersions()">
                         <div x-on:click="(e) => pipCUDAClickHandler(e, version)"
                             x-bind:class="{'active': version === active_pip_cuda_ver}" class="option"
                             x-text="'CUDA ' + version"></div>
@@ -331,7 +331,7 @@
                 </div>
                 <div class="options-section" x-show="active_method === 'Docker'">
                     <div class="option-label">Image CUDA</div>
-                    <template x-for="version in getSupportedDockerCudaVersions()">
+                    <template x-for="version in getSupportedCudaVersions()">
                         <div x-on:click="(e) => dockerCUDAClickHandler(e, version)"
                             x-bind:class="{'active': version === active_docker_cuda_ver, 'disabled': disableUnsupportedDockerCuda(version)}"
                             class="option" x-text="'CUDA ' + version"></div>
@@ -440,12 +440,18 @@
 <script type="text/javascript">
 
     document.addEventListener('alpine:init', () => {
+        const platforms = {
+            Stable: {{ platform_support.releases | selectattr('version', 'eq', releases.stable.version) | first | tojson }},
+            Nightly: {{ platform_support.releases | selectattr('version', 'eq', releases.nightly.version) | first | tojson }},
+        };
+        const defaultCuda = String(platforms.Stable.cuda.at(-1).major);
+
         Alpine.data('rapids_selector', () => ({
             // default values
-            active_python_ver: "3.14",
-            active_conda_cuda_ver: "13",
-            active_pip_cuda_ver: "13",
-            active_docker_cuda_ver: "13",
+            active_python_ver: platforms.Stable.python.at(-1),
+            active_conda_cuda_ver: defaultCuda,
+            active_pip_cuda_ver: defaultCuda,
+            active_docker_cuda_ver: defaultCuda,
             active_method: "Conda",
             active_release: "Stable",
             active_img_type: "Base",
@@ -454,14 +460,6 @@
             active_additional_packages: [],
 
             // all possible values
-            python_vers_stable: ["3.11", "3.12", "3.13", "3.14"],
-            python_vers_nightly: ["3.12", "3.13", "3.14"],
-            conda_cuda_vers_stable: ["12", "13"],
-            conda_cuda_vers_nightly: ["12", "13"],
-            pip_cuda_vers_stable: ["12", "13"],
-            pip_cuda_vers_nightly: ["12", "13"],
-            docker_cuda_vers_stable: ["12", "13"],
-            docker_cuda_vers_nightly: ["12", "13"],
             methods: ["Conda", "pip", "Docker"],
             releases: ["Stable", "Nightly"],
             img_loc: ["NGC", "Docker Hub"],
@@ -526,30 +524,18 @@
                 return pkgs.match(/'[^']*'|"[^"]*"|\S+/g).map(pkg => this.highlightCondaPkg(pkg)).join(" ");
             },
             getCondaVersionSupport(version) {
-                var cuda_version_info = {
-                    "Stable": {
-                        "12": ["12.2", "12.9"],
-                        "13": ["13.0", "13.3"]
-                    },
-                    "Nightly": {
-                        "12": ["12.2", "12.9"],
-                        "13": ["13.0", "13.4"]
-                    }
-                };
-                var bounds = cuda_version_info[this.active_release][version];
+                const {toolkit_min, toolkit_max} = platforms[this.active_release].cuda.find(c => String(c.major) === version);
                 // if there is only one bound, we pin the version exactly
-                if (bounds.length === 1) {
+                if (toolkit_min === toolkit_max) {
                     return {
-                        "label": bounds[0],
-                        "pinning": "=" + bounds[0]
+                        "label": toolkit_min,
+                        "pinning": "=" + toolkit_min
                     };
                 }
                 // if there are two bounds, we pin the version between the two bounds, inclusive
-                var lower_bound = bounds[0];
-                var upper_bound = bounds[1];
                 return {
-                    "label": lower_bound + " - " + upper_bound,
-                    "pinning": ">=" + lower_bound + ",<=" + upper_bound
+                    "label": toolkit_min + " - " + toolkit_max,
+                    "pinning": ">=" + toolkit_min + ",<=" + toolkit_max
                 };
             },
             getAdditionalPkgName(pkg) {
@@ -826,28 +812,10 @@
                 return false;
             },
             getSupportedPythonVersions() {
-                if (this.active_release === "Stable") {
-                    return this.python_vers_stable;
-                }
-                return this.python_vers_nightly;
+                return platforms[this.active_release].python;
             },
-            getSupportedDockerCudaVersions() {
-                if (this.active_release === "Stable") {
-                    return this.docker_cuda_vers_stable;
-                }
-                return this.docker_cuda_vers_nightly;
-            },
-            getSupportedCondaCudaVersions() {
-                if (this.active_release === "Stable") {
-                    return this.conda_cuda_vers_stable;
-                }
-                return this.conda_cuda_vers_nightly;
-            },
-            getSupportedPipCudaVersions() {
-                if (this.active_release === "Stable") {
-                    return this.pip_cuda_vers_stable;
-                }
-                return this.pip_cuda_vers_nightly;
+            getSupportedCudaVersions() {
+                return platforms[this.active_release].cuda.map(c => String(c.major));
             },
             disableUnsupportedRelease(release) {
                 var isDisabled = false;
@@ -863,7 +831,7 @@
                 return isDisabled;
             },
             disableUnsupportedDockerCuda(cuda_version) {
-                var isDisabled = !this.getSupportedDockerCudaVersions().includes(cuda_version)
+                var isDisabled = !this.getSupportedCudaVersions().includes(cuda_version)
                 return isDisabled;
             },
             disableUnsupportedImgType(type) {
@@ -906,9 +874,9 @@
                    CUDA version, update Docker CUDA version to the newest
                    supported by the selected release.
                */
-               var supported_docker_cuda_versions = this.getSupportedDockerCudaVersions();
-               if (!supported_docker_cuda_versions.includes(this.active_docker_cuda_ver)) {
-                   this.active_docker_cuda_ver = supported_docker_cuda_versions[supported_docker_cuda_versions.length - 1];
+               const cuda_versions = this.getSupportedCudaVersions();
+               if (!cuda_versions.includes(this.active_docker_cuda_ver)) {
+                   this.active_docker_cuda_ver = cuda_versions.at(-1);
                }
 
                /*
@@ -916,9 +884,8 @@
                    CUDA version, update Conda CUDA version to the newest
                    supported by the selected release.
                */
-               var supported_conda_cuda_versions = this.getSupportedCondaCudaVersions();
-               if (!supported_conda_cuda_versions.includes(this.active_conda_cuda_ver)) {
-                   this.active_conda_cuda_ver = supported_conda_cuda_versions[supported_conda_cuda_versions.length - 1];
+               if (!cuda_versions.includes(this.active_conda_cuda_ver)) {
+                   this.active_conda_cuda_ver = cuda_versions.at(-1);
                }
 
                /*
@@ -926,9 +893,8 @@
                    CUDA version, update pip CUDA version to the newest
                    supported by the selected release.
                */
-               var supported_pip_cuda_versions = this.getSupportedPipCudaVersions();
-               if (!supported_pip_cuda_versions.includes(this.active_pip_cuda_ver)) {
-                   this.active_pip_cuda_ver = supported_pip_cuda_versions[supported_pip_cuda_versions.length - 1];
+               if (!cuda_versions.includes(this.active_pip_cuda_ver)) {
+                   this.active_pip_cuda_ver = cuda_versions.at(-1);
                }
 
             },
@@ -964,7 +930,7 @@
                     this.active_packages = ['Standard'];
                 }
                 if (method === "pip") {
-                    this.active_pip_cuda_ver = '13';
+                    this.active_pip_cuda_ver = this.getSupportedCudaVersions().at(-1);
                 }
                 if (method === "Docker") {
                     if (this.active_release === 'Nightly') {
