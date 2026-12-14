@@ -337,7 +337,7 @@
                             class="option" x-text="'CUDA ' + version"></div>
                     </template>
                 </div>
-                <div class="options-section" x-show="showPythonChooser()">
+                <div class="options-section" x-show="active_method === 'Conda'">
                     <div class="option-label">Python</div>
                     <template x-for="version in getSupportedPythonVersions()">
                         <div x-on:click="(e) => pythonClickHandler(e, version)"
@@ -606,19 +606,6 @@
             removeLeadingZeros(version) {
                 return version.split(".").map(Number).join(".");
             },
-            // parse a version string like "26.12" into an array like [26, 12]
-            versionToArray(version) {
-                return version.split(".").map(part => parseInt(part, 10) || 0);
-            },
-            // Check if a version is greater than or equal to another.
-            //
-            // Useful when we make changes that are intended to apply
-            // from version XX.YY onwards (to avoid the dance of what is "stable" vs. "nightly").
-            versionGte(version, threshold) {
-                var [vMajor, vMinor] = this.versionToArray(version);
-                var [tMajor, tMinor] = this.versionToArray(threshold);
-                return vMajor > tMajor || (vMajor === tMajor && vMinor >= tMinor);
-            },
             getpipCmdHtml() {
                 var pip_install = `${this.highlightCmd("pip")} install`;
                 var cuda_suffix = `-cu${this.active_pip_cuda_ver}`;
@@ -703,19 +690,8 @@
                     imgLoc + "rapidsai/" + imgVariant,
                 ].filter(Boolean).join("-");
 
-                // RAPIDS 26.12 dropped the '-py<python>' suffix from images.
-                // ref: https://github.com/rapidsai/docker/pull/920
                 var rapids_version = isNightly ? this.getNightlyVersion() + "a" : this.getStableVersion();
-                var imgTagParts = [
-                    rapids_version,
-                    "cuda" + this.active_docker_cuda_ver,
-                ];
-
-                // TODO: remove this if statement once 'stable' is 26.12 or greater
-                if (!this.versionGte(rapids_version, "26.12")) {
-                    imgTagParts.push("py" + this.active_python_ver);
-                }
-                var imgTag = imgTagParts.join("-");
+                var imgTag = rapids_version + "-cuda" + this.active_docker_cuda_ver;
 
                 var fullImg = (this.highlightPkgOrImg(imgRepo) + ":" + imgTag).toLowerCase();
 
@@ -795,21 +771,6 @@
                 if (this.active_method === "pip")
                     return this.getpipCmdHtml();
                 return "Not implemented yet!";
-            },
-            // whether to display the Python version selector
-            showPythonChooser() {
-                if (this.active_method === "Conda") {
-                    return true;
-                }
-                if (this.active_method === "Docker") {
-                    // RAPIDS 26.12 dropped the '-py<python>' suffix from images
-                    // ref: https://github.com/rapidsai/docker/pull/920
-                    // TODO: hide the Python version picker unconditionally for 'Docker'
-                    //       once 'stable' is 26.12 or greater
-                    var rapids_version = this.active_release === "Stable" ? this.getStableVersion() : this.getNightlyVersion();
-                    return !this.versionGte(rapids_version, "26.12");
-                }
-                return false;
             },
             getSupportedPythonVersions() {
                 return platforms[this.active_release].python;
