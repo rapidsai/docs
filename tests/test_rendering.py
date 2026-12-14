@@ -12,6 +12,7 @@ from sphinx.config import eval_config_file
 from extensions import rapids_docs
 from extensions.rapids_docs import api, lifecycle, notices, platform_support, releases, urls
 from extensions.rapids_docs import data as portal_data
+from extensions.rapids_docs.routes import _version_tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = SimpleNamespace(srcdir=str(ROOT))
@@ -81,6 +82,16 @@ def test_api_docs() -> None:
     inactive_version = api._version_label(inactive_project, "stable", data["releases"])
     assert f"[{inactive_version}]" in inactive
     assert "/legacy/" not in rendered + libs + inactive
+
+
+def test_platform_support_order() -> None:
+    releases = portal_data._load_data(APP)["platform_support"]["releases"]
+    versions = [release["version"] for release in releases]
+    assert versions == sorted(versions, key=_version_tuple, reverse=True)
+    for release in releases:
+        assert release["python"] == sorted(release["python"], key=_version_tuple)
+        majors = [cuda["major"] for cuda in release["cuda"]]
+        assert majors == sorted(majors)
 
 
 def test_platform_support() -> None:
